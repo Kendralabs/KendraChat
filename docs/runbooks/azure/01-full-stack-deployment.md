@@ -43,6 +43,27 @@ See `infra/azure/README.md` for the one-line deploy command and
    `jwtSecret`, `jwtRefreshSecret`, `credsKey`, `credsIv`, `meiliMasterKey`,
    `postgresPassword`, `kendraGatewayApiKey`. Generate these randomly per
    environment; never reuse one across dev/staging/production.
+4. **The very first deploy to a brand-new resource group will fail on the
+   `kendraChat` Container App** with `ContainerAppOperationError: ...
+   Operation expired` — a genuine circular dependency in `main.bicep`, not
+   a transient issue. The Container App needs `AcrPull` on the new ACR to
+   pull its own image, but the role assignment granting that is a sibling
+   resource that only gets created once the Container App's own deployment
+   *succeeds* — which it can't, without the permission. Found live,
+   2026-12-06. **Fix**: after the first failed attempt, grant the role
+   manually once, then retry (every later update/redeploy reuses the same
+   identity + already-granted role, so this is a one-time bootstrap step
+   per environment, not something you hit again):
+   ```bash
+   # principalId is the Container App's system-assigned identity -
+   # `az containerapp show --name kendrachat-<env>-app --resource-group rg-kendrachat-<env> --query identity.principalId -o tsv`
+   # (present even though the resource's overall provisioning state is "Failed")
+   az role assignment create \
+     --assignee <principalId> \
+     --role 7f951dda-4ed3-4680-a7ca-43fe172d538d \
+     --scope /subscriptions/<sub>/resourceGroups/rg-kendrachat-<env>/providers/Microsoft.ContainerRegistry/registries/<acr-name>
+   # wait 20-30s for AAD propagation, then re-run the deploy command below
+   ```
 
 ## Deploy
 
