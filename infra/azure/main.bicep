@@ -451,6 +451,19 @@ resource kendraChat 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'KENDRA_GATEWAY_URL', value: kendraGatewayUrl }
             { name: 'KENDRA_GATEWAY_API_KEY', secretRef: 'kendra-gateway-api-key' }
             { name: 'KMCP_URL', value: kmcpUrl }
+            // SigNoz monitoring - same public OTLP ingest hostname used by
+            // kendra-dev-aks's own otel-agent for cross-region telemetry
+            // (this stack isn't on any Kendra Platform VNet, so it needs the
+            // public ingest path, not cluster-internal DNS). See
+            // docs/azure-platform-URLs.md in kendrainfra.
+            { name: 'OTEL_SDK_DISABLED', value: 'false' }
+            { name: 'OTEL_TRACING_ENABLED', value: 'true' }
+            { name: 'OTEL_LOGS_ENABLED', value: 'true' }
+            { name: 'OTEL_SERVICE_NAME', value: 'kendrachat-${environment}' }
+            { name: 'OTEL_EXPORTER_OTLP_ENDPOINT', value: 'https://6g2nf0d0.kendralabs.com' }
+            { name: 'OTEL_EXPORTER_OTLP_PROTOCOL', value: 'http/protobuf' }
+            { name: 'OTEL_TRACES_EXPORTER', value: 'otlp' }
+            { name: 'OTEL_LOGS_EXPORTER', value: 'otlp' }
           ]
           volumeMounts: [
             {
