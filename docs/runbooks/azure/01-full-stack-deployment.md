@@ -18,9 +18,9 @@ See `infra/azure/README.md` for the one-line deploy command and
 | ACR | Hosts the built `kendrachat` image | `admin` user disabled; Container App pulls via its own system-assigned identity + `AcrPull` role |
 | Log Analytics workspace | Container Apps environment logs | 30-day retention |
 | Container Apps environment | Hosts all 4 Container Apps | |
-| Cosmos DB for MongoDB (serverless, 7.0) | KendraChat's primary datastore | Serverless = no idle compute cost, billed per request/storage |
+| Cosmos DB for MongoDB (serverless, 7.0) **or** self-hosted MongoDB | KendraChat's primary datastore | Cosmos by default (`useSelfHostedMongo=false`); pass `useSelfHostedMongo=true` to instead get a `kendrachat-<env>-mongo` Container App (`mongod --noauth`, internal only, same as this repo's own `docker-compose.yml`) — cheaper and side-steps Cosmos DB regional capacity/quota issues (hit live, 2026-12-06), but no managed backups/HA, so dev/testing only, not production. |
 | Azure Cache for Redis (Basic C1) | Session/cache store | **Cannot be stopped** — only deleted. See "Shutting it down" below. |
-| Storage account + 3 Azure Files shares | `uploads`, `meilisearch`, `pgdata` persistence | Standard_LRS |
+| Storage account + Azure Files shares | `uploads`, `meilisearch`, `pgdata`, and `mongodata` (only if self-hosted Mongo) | Standard_LRS |
 | Container App: `kendrachat-<env>-vectordb` | Postgres + pgvector (own instance, not `kendra-dev-pg`) | Internal only |
 | Container App: `kendrachat-<env>-meili` | Meilisearch | Internal only |
 | Container App: `kendrachat-<env>-rag` | RAG API | Internal only |
@@ -46,18 +46,27 @@ See `infra/azure/README.md` for the one-line deploy command and
 
 ## Deploy
 
+Pass every parameter directly via `--parameters key=value` — **don't** combine
+`infra/azure/main.bicepparam` with CLI `--parameters` overrides for the
+secure params; Azure CLI's bicepparam compilation validates that file on its
+own first and fails (`BCP258: missing assignment`) before your CLI overrides
+ever get a chance to fill in the secrets it declares `using` but doesn't
+assign. Found live, 2026-12-06 — the one-liner in `infra/azure/README.md`
+has the same issue, not yet fixed there.
+
 ```bash
 az group create --name rg-kendrachat-<env> --location eastus
 
 az deployment group create \
   --resource-group rg-kendrachat-<env> \
   --template-file infra/azure/main.bicep \
-  --parameters infra/azure/main.bicepparam \
   --parameters \
     environment=<env> \
+    appTitle="KendraChat" \
     kendraChatImage="<acr>.azurecr.io/kendrachat:<tag>" \
     kendraGatewayUrl="https://dev.kendrafabric.com/api/v1" \
     kmcpUrl="https://dev.kendrafabric.com/mcp" \
+    useSelfHostedMongo=true \
     jwtSecret="<32+ char secret>" \
     jwtRefreshSecret="<32+ char secret>" \
     credsKey="<64 hex chars>" \
@@ -66,6 +75,15 @@ az deployment group create \
     postgresPassword="<pg-password>" \
     kendraGatewayApiKey="<gateway-key>"
 ```
+
+`useSelfHostedMongo=true` is recommended for dev/testing (see the table
+above) — omit it (or set `false`) for an environment that should use managed
+Cosmos DB instead. If Cosmos DB creation fails with a regional capacity
+error (`ServiceUnavailable ... high demand in <region>` — hit live,
+2026-12-06, in East US), add `cosmosLocation=<a different region>` rather
+than retrying the same region repeatedly; a failed Cosmos account must also
+be deleted (`az cosmosdb delete`) before the next attempt, since Azure
+refuses to recreate one still in a failed provisioning state.
 
 ## Shutting it down (cost control)
 

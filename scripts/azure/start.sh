@@ -10,11 +10,15 @@ ENVIRONMENT="${1:?Usage: $0 <environment>}"
 RESOURCE_GROUP="rg-kendrachat-${ENVIRONMENT}"
 PREFIX="kendrachat-${ENVIRONMENT}"
 
-declare -A MIN_REPLICAS=( [app]=1 [rag]=1 [meili]=1 [vectordb]=1 )
-declare -A MAX_REPLICAS=( [app]=5 [rag]=2 [meili]=1 [vectordb]=1 )
+declare -A MIN_REPLICAS=( [app]=1 [rag]=1 [meili]=1 [vectordb]=1 [mongo]=1 )
+declare -A MAX_REPLICAS=( [app]=5 [rag]=2 [meili]=1 [vectordb]=1 [mongo]=1 )
 
 echo "Starting KendraChat Container Apps in ${RESOURCE_GROUP}..."
-for app in vectordb meili rag app; do
+# "mongo" only exists when deployed with useSelfHostedMongo=true - the
+# existence check below skips it harmlessly otherwise. Start order matters:
+# mongo/vectordb/meili before rag before app, same dependency order as the
+# Bicep template itself.
+for app in mongo vectordb meili rag app; do
   NAME="${PREFIX}-${app}"
   if az containerapp show --name "$NAME" --resource-group "$RESOURCE_GROUP" -o none 2>/dev/null; then
     az containerapp update --name "$NAME" --resource-group "$RESOURCE_GROUP" \

@@ -13,7 +13,9 @@ RESOURCE_GROUP="rg-kendrachat-${ENVIRONMENT}"
 PREFIX="kendrachat-${ENVIRONMENT}"
 
 echo "Stopping KendraChat Container Apps in ${RESOURCE_GROUP}..."
-for app in app rag meili vectordb; do
+# "mongo" only exists when deployed with useSelfHostedMongo=true - the
+# existence check below skips it harmlessly otherwise.
+for app in app rag meili vectordb mongo; do
   NAME="${PREFIX}-${app}"
   if az containerapp show --name "$NAME" --resource-group "$RESOURCE_GROUP" -o none 2>/dev/null; then
     az containerapp update --name "$NAME" --resource-group "$RESOURCE_GROUP" \

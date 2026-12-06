@@ -6,6 +6,15 @@ param environment string = 'dev'
 @description('Azure region for all resources')
 param location string = resourceGroup().location
 
+@description('Azure region for Cosmos DB specifically - override if the main region is at capacity for new Cosmos accounts (Cosmos is a global service, so this can safely differ from `location`)')
+param cosmosLocation string = location
+
+@description('Use a self-hosted MongoDB Container App instead of managed Cosmos DB for MongoDB. For dev/testing - cheaper, side-steps Cosmos DB regional capacity/quota issues, matches the existing self-hosted vectordb pattern. Not recommended for production (no managed backups/HA).')
+param useSelfHostedMongo bool = false
+
+@description('Container image for self-hosted MongoDB (only used when useSelfHostedMongo is true)')
+param mongoImage string = 'mongo:7'
+
 @description('Container image for KendraChat (built from Dockerfile.multi)')
 param kendraChatImage string
 
@@ -124,9 +133,17 @@ resource pgdataShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023
   }
 }
 
-resource cosmosMongo 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
+resource mongodataShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-05-01' = if (useSelfHostedMongo) {
+  parent: fileService
+  name: 'mongodata'
+  properties: {
+    shareQuota: 100
+  }
+}
+
+resource cosmosMongo 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = if (!useSelfHostedMongo) {
   name: '${prefix}-mongo-${take(uniqueSuffix, 6)}'
-  location: location
+  location: cosmosLocation
   kind: 'MongoDB'
   properties: {
     databaseAccountOfferType: 'Standard'
@@ -143,7 +160,7 @@ resource cosmosMongo 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
     ]
     locations: [
       {
-        locationName: location
+        locationName: cosmosLocation
         failoverPriority: 0
         isZoneRedundant: false
       }
@@ -218,6 +235,19 @@ resource envPgStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = 
   }
 }
 
+resource envMongoStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = if (useSelfHostedMongo) {
+  parent: acaEnv
+  name: 'mongodata'
+  properties: {
+    azureFile: {
+      accountName: storage.name
+      accountKey: storage.listKeys().keys[0].value
+      shareName: mongodataShare.name
+      accessMode: 'ReadWrite'
+    }
+  }
+}
+
 resource vectordb 'Microsoft.App/containerApps@2024-03-01' = {
   name: '${prefix}-vectordb'
   location: location
@@ -262,6 +292,55 @@ resource vectordb 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'pgdata'
           storageName: envPgStorage.name
+          storageType: 'AzureFile'
+        }
+      ]
+      scale: {
+        minReplicas: 1
+        maxReplicas: 1
+      }
+    }
+  }
+}
+
+resource mongoSelfHosted 'Microsoft.App/containerApps@2024-03-01' = if (useSelfHostedMongo) {
+  name: '${prefix}-mongo'
+  location: location
+  properties: {
+    managedEnvironmentId: acaEnv.id
+    configuration: {
+      ingress: {
+        external: false
+        targetPort: 27017
+        transport: 'tcp'
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'mongodb'
+          image: mongoImage
+          // No auth, same as this repo's own docker-compose.yml mongodb
+          // service (`mongod --noauth`) - safe here because this Container
+          // App has no external ingress, only reachable from other apps in
+          // the same managed environment's internal network.
+          args: ['--noauth']
+          volumeMounts: [
+            {
+              volumeName: 'mongodata'
+              mountPath: '/data/db'
+            }
+          ]
+          resources: {
+            cpu: json('0.5')
+            memory: '1Gi'
+          }
+        }
+      ]
+      volumes: [
+        {
+          name: 'mongodata'
+          storageName: envMongoStorage.name
           storageType: 'AzureFile'
         }
       ]
@@ -395,7 +474,9 @@ resource kendraChat 'Microsoft.App/containerApps@2024-03-01' = {
       secrets: [
         {
           name: 'mongo-uri'
-          value: cosmosMongo.listConnectionStrings().connectionStrings[0].connectionString
+          value: useSelfHostedMongo
+            ? 'mongodb://${mongoSelfHosted.name}:27017/LibreChat'
+            : cosmosMongo.listConnectionStrings().connectionStrings[0].connectionString
         }
         {
           name: 'redis-uri'
@@ -506,5 +587,5 @@ resource acrPullRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 
 output appUrl string = 'https://${kendraChat.properties.configuration.ingress.fqdn}'
 output acrLoginServer string = acr.properties.loginServer
-output cosmosAccountName string = cosmosMongo.name
+output mongoBackend string = useSelfHostedMongo ? 'self-hosted (${mongoSelfHosted.name})' : cosmosMongo.name
 output redisHostName string = redis.properties.hostName
