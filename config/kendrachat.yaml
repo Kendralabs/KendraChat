@@ -1,5 +1,38 @@
 version: 1.3.19
 cache: true
+
 interface:
   theme: kendra
   customWelcome: "Welcome to KendraChat"
+
+mcpServers:
+  kendra-fabric:
+    type: streamable-http
+    url: https://dev.kendrafabric.com/fastmcp
+    title: "Kendra Fabric KMCP"
+    description: "Kendra Fabric FastMCP gateway and dynamic agent tools"
+    startup: false
+  azure-power-ops:
+    type: streamable-http
+    url: https://dev.kendrafabric.com/fastmcp/azure-power-ops
+    title: "Azure Power Ops"
+    description: "Start, stop, and manage Azure dev and staging infrastructure"
+    startup: false
+  azure-cost-ops:
+    type: streamable-http
+    url: https://dev.kendrafabric.com/fastmcp/azure-cost-ops
+    title: "Azure Cost Ops"
+    description: "Query Azure spend, budgets, and cost breakdowns"
+    startup: false
+  azure-cluster-ops:
+    type: streamable-http
+    url: https://dev.kendrafabric.com/fastmcp/azure-cluster-ops
+    title: "Azure Cluster Ops"
+    description: "Inspect AKS clusters, pods, and ArgoCD sync status"
+    startup: false
+  azure-core-services-ops:
+    type: streamable-http
+    url: https://dev.kendrafabric.com/fastmcp/azure-core-services-ops
+    title: "Azure Core Services Ops"
+    description: "Manage Postgres, Key Vault, OpenFGA, and core platform services"
+    startup: false
