@@ -5,6 +5,18 @@ interface:
   theme: kendra
   customWelcome: "Welcome to KendraChat"
 
+endpoints:
+  custom:
+    - name: "Kendra AI Gateway"
+      apiKey: "${KENDRA_GATEWAY_API_KEY}"
+      baseURL: "${KENDRA_GATEWAY_URL}"
+      models:
+        default:
+          - "kendra-auto-router"
+        fetch: true
+      titleConvo: true
+      modelDisplayLabel: "Kendra AI Gateway"
+
 mcpServers:
   kendra-fabric:
     type: streamable-http
